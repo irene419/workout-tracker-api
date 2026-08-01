@@ -1,8 +1,9 @@
-from datetime import datetime
 from flask import Flask, make_response, request, jsonify
 from flask_migrate import Migrate
+from marshmallow import ValidationError
 
 from models import db, Exercise, Workout, WorkoutExercise
+from schemas import ExerciseSchema, WorkoutSchema, WorkoutExerciseSchema
 
 app = Flask(__name__)
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///app.db'
@@ -12,43 +13,17 @@ migrate = Migrate(app, db)
 
 db.init_app(app)
 
-
-def exercise_to_dict(exercise):
-    return {
-        'id': exercise.id,
-        'name': exercise.name,
-        'category': exercise.category,
-        'equipment_needed': exercise.equipment_needed
-    }
-
-
-def workout_exercise_to_dict(we):
-    return {
-        'id': we.id,
-        'exercise_id': we.exercise_id,
-        'exercise_name': we.exercise.name,
-        'reps': we.reps,
-        'sets': we.sets,
-        'duration_seconds': we.duration_seconds
-    }
-
-
-def workout_to_dict(workout, include_exercises=False):
-    data = {
-        'id': workout.id,
-        'date': str(workout.date),
-        'duration_minutes': workout.duration_minutes,
-        'notes': workout.notes
-    }
-    if include_exercises:
-        data['workout_exercises'] = [workout_exercise_to_dict(we) for we in workout.workout_exercises]
-    return data
+exercise_schema = ExerciseSchema()
+exercises_schema = ExerciseSchema(many=True)
+workout_schema = WorkoutSchema()
+workouts_schema = WorkoutSchema(many=True)
+workout_exercise_schema = WorkoutExerciseSchema()
 
 
 @app.route('/workouts', methods=['GET'])
 def get_workouts():
     workouts = Workout.query.all()
-    return jsonify([workout_to_dict(w) for w in workouts])
+    return jsonify(workouts_schema.dump(workouts))
 
 
 @app.route('/workouts/<int:id>', methods=['GET'])
@@ -56,24 +31,21 @@ def get_workout(id):
     workout = Workout.query.get(id)
     if workout is None:
         return jsonify({'error': f'Workout {id} not found'}), 404
-    return jsonify(workout_to_dict(workout, include_exercises=True))
+    return jsonify(workout_schema.dump(workout))
 
 
 @app.route('/workouts', methods=['POST'])
 def create_workout():
-    data = request.get_json()
-
-    if not data or 'date' not in data or 'duration_minutes' not in data:
-        return jsonify({'error': 'date and duration_minutes are required'}), 400
+    json_data = request.get_json()
 
     try:
-        workout_date = datetime.strptime(data['date'], '%Y-%m-%d').date()
-    except (ValueError, TypeError):
-        return jsonify({'error': 'date must be in YYYY-MM-DD format'}), 400
+        data = workout_schema.load(json_data)
+    except ValidationError as err:
+        return jsonify({'error': err.messages}), 400
 
     try:
         workout = Workout(
-            date=workout_date,
+            date=data['date'],
             duration_minutes=data['duration_minutes'],
             notes=data.get('notes', '')
         )
@@ -83,7 +55,7 @@ def create_workout():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
 
-    return jsonify(workout_to_dict(workout)), 201
+    return jsonify(workout_schema.dump(workout)), 201
 
 
 @app.route('/workouts/<int:id>', methods=['DELETE'])
@@ -100,7 +72,7 @@ def delete_workout(id):
 @app.route('/exercises', methods=['GET'])
 def get_exercises():
     exercises = Exercise.query.all()
-    return jsonify([exercise_to_dict(e) for e in exercises])
+    return jsonify(exercises_schema.dump(exercises))
 
 
 @app.route('/exercises/<int:id>', methods=['GET'])
@@ -109,17 +81,19 @@ def get_exercise(id):
     if exercise is None:
         return jsonify({'error': f'Exercise {id} not found'}), 404
 
-    data = exercise_to_dict(exercise)
-    data['workouts'] = [workout_to_dict(w) for w in exercise.workouts]
+    data = exercise_schema.dump(exercise)
+    data['workouts'] = workouts_schema.dump(exercise.workouts)
     return jsonify(data)
 
 
 @app.route('/exercises', methods=['POST'])
 def create_exercise():
-    data = request.get_json()
+    json_data = request.get_json()
 
-    if not data or 'name' not in data or 'category' not in data:
-        return jsonify({'error': 'name and category are required'}), 400
+    try:
+        data = exercise_schema.load(json_data)
+    except ValidationError as err:
+        return jsonify({'error': err.messages}), 400
 
     try:
         exercise = Exercise(
@@ -133,7 +107,7 @@ def create_exercise():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
 
-    return jsonify(exercise_to_dict(exercise)), 201
+    return jsonify(exercise_schema.dump(exercise)), 201
 
 
 @app.route('/exercises/<int:id>', methods=['DELETE'])
@@ -157,7 +131,13 @@ def add_exercise_to_workout(workout_id, exercise_id):
     if exercise is None:
         return jsonify({'error': f'Exercise {exercise_id} not found'}), 404
 
-    data = request.get_json() or {}
+    json_data = request.get_json() or {}
+    json_data['exercise_id'] = exercise_id
+
+    try:
+        data = workout_exercise_schema.load(json_data, partial=('reps', 'sets', 'duration_seconds'))
+    except ValidationError as err:
+        return jsonify({'error': err.messages}), 400
 
     try:
         workout_exercise = WorkoutExercise(
@@ -173,7 +153,7 @@ def add_exercise_to_workout(workout_id, exercise_id):
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
 
-    return jsonify(workout_exercise_to_dict(workout_exercise)), 201
+    return jsonify(workout_exercise_schema.dump(workout_exercise)), 201
 
 
 if __name__ == '__main__':
