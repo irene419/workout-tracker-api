@@ -28,7 +28,7 @@ def get_workouts():
 
 @app.route('/workouts/<int:id>', methods=['GET'])
 def get_workout(id):
-    workout = Workout.query.get(id)
+    workout = db.session.get(Workout, id)
     if workout is None:
         return jsonify({'error': f'Workout {id} not found'}), 404
     return jsonify(workout_schema.dump(workout))
@@ -60,7 +60,7 @@ def create_workout():
 
 @app.route('/workouts/<int:id>', methods=['DELETE'])
 def delete_workout(id):
-    workout = Workout.query.get(id)
+    workout = db.session.get(Workout, id)
     if workout is None:
         return jsonify({'error': f'Workout {id} not found'}), 404
 
@@ -77,7 +77,7 @@ def get_exercises():
 
 @app.route('/exercises/<int:id>', methods=['GET'])
 def get_exercise(id):
-    exercise = Exercise.query.get(id)
+    exercise = db.session.get(Exercise, id)
     if exercise is None:
         return jsonify({'error': f'Exercise {id} not found'}), 404
 
@@ -112,7 +112,7 @@ def create_exercise():
 
 @app.route('/exercises/<int:id>', methods=['DELETE'])
 def delete_exercise(id):
-    exercise = Exercise.query.get(id)
+    exercise = db.session.get(Exercise, id)
     if exercise is None:
         return jsonify({'error': f'Exercise {id} not found'}), 404
 
@@ -123,8 +123,8 @@ def delete_exercise(id):
 
 @app.route('/workouts/<int:workout_id>/exercises/<int:exercise_id>/workout_exercises', methods=['POST'])
 def add_exercise_to_workout(workout_id, exercise_id):
-    workout = Workout.query.get(workout_id)
-    exercise = Exercise.query.get(exercise_id)
+    workout = db.session.get(Workout, workout_id)
+    exercise = db.session.get(Exercise, exercise_id)
 
     if workout is None:
         return jsonify({'error': f'Workout {workout_id} not found'}), 404
